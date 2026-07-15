@@ -1,0 +1,1 @@
+ALTER TABLE "recommendations" ADD COLUMN "reasons" jsonb DEFAULT '[]'::jsonb NOT NULL;
