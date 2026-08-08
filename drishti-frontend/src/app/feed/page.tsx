@@ -20,11 +20,15 @@ import {
   Clock,
   FileText,
   Sparkles,
+  PenLine,
+  Share2,
+  Copy,
   Loader2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { getStoredClient } from "@/lib/storage";
 import { listRecommendations, updateRecommendation, ApiError } from "@/lib/api";
@@ -234,6 +238,42 @@ function RecommendationCard({
   onDismiss: () => void;
   onRestore: () => void;
 }) {
+  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  function openComposer() {
+    setDraft(buildPostDraft(rec));
+    setComposing(true);
+  }
+
+  function copyDraft() {
+    navigator.clipboard?.writeText(draft).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  function shareOnX() {
+    // Opens X's composer pre-filled with the draft — the user reviews and
+    // posts. Nothing is published automatically (no API, no cost).
+    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(draft)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function shareOnLinkedIn() {
+    // LinkedIn no longer allows pre-filled text, so copy the draft for pasting
+    // and open its share dialog with the source link.
+    navigator.clipboard?.writeText(draft).catch(() => {});
+    const link = rec.sourceLinks[0] ?? "";
+    const url = link
+      ? `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`
+      : "https://www.linkedin.com/feed/";
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  const overLimit = draft.length > 280;
+
   return (
     <Card className="animate-fade-up">
       <CardContent className="p-5">
@@ -314,10 +354,16 @@ function RecommendationCard({
                   </>
                 )}
                 {rec.status === "saved" && (
-                  <Button size="sm" variant="secondary" onClick={onRestore}>
-                    <BookmarkCheck className="size-3.5" />
-                    Saved
-                  </Button>
+                  <>
+                    <Button size="sm" onClick={openComposer}>
+                      <PenLine className="size-3.5" />
+                      Create post
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={onRestore}>
+                      <BookmarkCheck className="size-3.5" />
+                      Saved
+                    </Button>
+                  </>
                 )}
                 {rec.status === "dismissed" && (
                   <Button size="sm" variant="outline" onClick={onRestore}>
@@ -327,11 +373,85 @@ function RecommendationCard({
                 )}
               </div>
             </div>
+
+            {composing && rec.status === "saved" && (
+              <div className="mt-4 rounded-xl border border-border bg-primary-soft/30 p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+                    <Sparkles className="size-3.5 text-primary" />
+                    Draft post
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setComposing(false)}
+                    className="text-muted transition-colors hover:text-foreground"
+                    aria-label="Close composer"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+
+                <Textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={7}
+                  className="text-[13px]"
+                />
+                <div className="mt-1.5 text-[11px]">
+                  <span className={cn("text-muted", overLimit && "font-medium text-danger")}>
+                    {draft.length} characters{overLimit ? " · over X's 280 limit" : ""}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={shareOnX}>
+                    <Share2 className="size-3.5" />
+                    Share on X
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={shareOnLinkedIn}>
+                    <Share2 className="size-3.5" />
+                    Share on LinkedIn
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={copyDraft}>
+                    {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                    {copied ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+
+                <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+                  Opens the platform with your draft ready to review — nothing is posted
+                  automatically. LinkedIn can&apos;t pre-fill text, so your draft is copied for you to
+                  paste in.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </CardContent>
     </Card>
   );
+}
+
+// Builds a public-facing draft post from the recommendation. Grounded in real
+// fields — the headline, the topic's real momentum, and the source link — with
+// no internal jargon. The user edits and reviews before anything is shared.
+function buildPostDraft(rec: Recommendation): string {
+  const link = rec.sourceLinks[0] ?? "";
+  const t = rec.trend;
+  const topic = t && t.label !== "Overall activity" ? t.label : null;
+
+  const momentum =
+    t?.direction === "up" && t.changePct !== null
+      ? `Chatter around ${topic ?? "this space"} is up ${t.changePct}% week over week.`
+      : t?.direction === "new"
+        ? `${topic ?? "This space"} is picking up fresh momentum this week.`
+        : `${topic ?? "This topic"} is one to watch right now.`;
+
+  const tag = topic ? ` #${topic.replace(/[^a-zA-Z0-9]/g, "")}` : "";
+  const lines = [`📈 On our radar: ${rec.headline}`, "", momentum];
+  if (link) lines.push("", `More 👉 ${link}`);
+  lines.push("", `#MarketIntelligence${tag}`);
+  return lines.join("\n");
 }
 
 function shortenUrl(url: string) {
